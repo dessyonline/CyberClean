@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>tr</string>
+	<key>CFBundleExecutable</key>
+	<string>CyberClean</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.cyberclean</string>
+	<key>CFBundleName</key>
+	<string>CyberClean</string>
+	<key>CFBundleDisplayName</key>
+	<string>CyberClean</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>4.1</string>
+	<key>CFBundleVersion</key>
+	<string>5</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>CyberClean · kişisel kullanım</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Çöp Kutusu'nu saymak/onayınla boşaltmak (Finder) ve istersen macOS'un yeniden başlatma penceresini açmak için gerekir.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Büyük dosyaları listelemek için gerekir. Hiçbir şey silinmez.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Büyük dosyaları listelemek için gerekir. Hiçbir şey silinmez.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Büyük dosyaları listelemek için gerekir. Hiçbir şey silinmez.</string>
+</dict>
+</plist>
