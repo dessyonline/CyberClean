@@ -156,7 +156,7 @@ struct DetailSheet: View {
         .padding(24)
         .frame(width: 680)
         .background(CyberBackground())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(model.colorScheme)
         .onDisappear {
             Task { await model.refresh() }
         }
@@ -257,6 +257,19 @@ struct MenuBarView: View {
             .buttonStyle(NeonButtonStyle())
             .disabled(model.isCleaning)
             .opacity(model.isCleaning ? 0.5 : 1)
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath").foregroundColor(Cyber.dim)
+                Text("Otomatik temizlik").font(.system(size: 12)).foregroundColor(Cyber.text)
+                Spacer()
+                Picker("", selection: Binding(get: { model.autoCleanDays }, set: { model.autoCleanDays = $0 })) {
+                    Text("Kapalı").tag(0)
+                    Text("Haftalık").tag(7)
+                    Text("Aylık").tag(30)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(width: 100)
+            }
             HStack(spacing: 10) {
                 Button("Pencere") { model.openMainWindow() }
                     .buttonStyle(NeonButtonStyle(prominent: false, compact: true))
@@ -276,7 +289,7 @@ struct MenuBarView: View {
         .padding(16)
         .frame(width: 300)
         .background(CyberBackground())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(model.colorScheme)
     }
 }
 
@@ -309,6 +322,34 @@ struct SettingsView: View {
                     Text("30 GB altına inince").tag(30)
                     Text("50 GB altına inince").tag(50)
                 }
+            }
+            Section("Görünüm") {
+                Picker("Tema", selection: Binding(get: { model.appearance }, set: { model.appearance = $0 })) {
+                    Text("Sistemle aynı").tag(0)
+                    Text("Açık").tag(1)
+                    Text("Koyu").tag(2)
+                }
+                .pickerStyle(.segmented)
+            }
+            Section("Otomatik temizlik") {
+                Picker("Sıklık", selection: Binding(get: { model.autoCleanDays }, set: { model.autoCleanDays = $0 })) {
+                    Text("Kapalı").tag(0)
+                    Text("Haftalık").tag(7)
+                    Text("Aylık").tag(30)
+                }
+                if model.autoCleanDays > 0 {
+                    HStack {
+                        Text("Sonraki: \(model.nextAutoCleanText)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Şimdi çalıştır") { Task { await model.runAutoClean() } }
+                            .disabled(model.isCleaning)
+                    }
+                }
+                Text("Yalnızca hızlı temizlik kategorileri; şifre istemez, uygulama kapatmaz, açık uygulamaların dosyalarını atlar. Çöp Kutusu'na ve İndirilenler'e dokunmaz. Uygulama (ya da menü çubuğu simgesi) açıkken çalışır.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section("Başlangıç") {
                 Toggle("Mac açılınca otomatik başlat", isOn: Binding(
@@ -343,8 +384,8 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 470)
-        .preferredColorScheme(.dark)
+        .frame(width: 520, height: 640)
+        .preferredColorScheme(model.colorScheme)
         .tint(Cyber.cyan)
         .onAppear {
             model.refreshLoginStatus()

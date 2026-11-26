@@ -18,14 +18,15 @@ struct ContentView: View {
                     switch model.tab {
                     case 0: CleanView()
                     case 1: SpeedView()
-                    case 2: BigFilesView()
+                    case 2: UninstallView()
+                    case 3: BigFilesView()
                     default: HistoryView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(model.colorScheme)
         .sheet(isPresented: $model.showSheet) {
             CleaningSheet().environmentObject(model)
         }
@@ -86,8 +87,8 @@ struct HeaderView: View {
 struct CyberTabs: View {
     @EnvironmentObject var model: CleanerModel
 
-    private let titles = ["Temizlik", "Hızlandır", "Büyük dosyalar", "Geçmiş"]
-    private let icons = ["sparkles", "bolt.fill", "doc.text.magnifyingglass", "chart.bar.fill"]
+    private let titles = ["Temizlik", "Hızlandır", "Kaldırıcı", "Büyük dosyalar", "Geçmiş"]
+    private let icons = ["sparkles", "bolt.fill", "xmark.bin", "doc.text.magnifyingglass", "chart.bar.fill"]
 
     var body: some View {
         HStack(spacing: 8) {
@@ -99,6 +100,9 @@ struct CyberTabs: View {
                     HStack(spacing: 7) {
                         Image(systemName: icons[i])
                         Text(titles[i])
+                        Text("⌘\(i + 1)")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Cyber.dim.opacity(0.8))
                     }
                     .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
                     .foregroundColor(selected ? Cyber.text : Cyber.dim)
@@ -112,6 +116,7 @@ struct CyberTabs: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
+                .help("\(titles[i]) (⌘\(i + 1))")
             }
         }
     }
@@ -156,6 +161,7 @@ struct CleanView: View {
                 } label: {
                     Label("Yeniden tara", systemImage: "arrow.clockwise")
                 }
+                .help("Yeniden tara (⌘R)")
                 .buttonStyle(NeonButtonStyle(prominent: false, compact: true))
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(model.isMeasuring || model.isCleaning)
@@ -170,14 +176,29 @@ struct CleanView: View {
                     .cyberPanel(padding: 12)
             }
 
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(model.categories) { cat in
-                        CategoryCard(cat: cat)
-                    }
+            if model.categories.isEmpty {
+                VStack(spacing: 12) {
+                    Spacer()
+                    ProgressView()
+                    Text("Disk taranıyor…")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(Cyber.text)
+                    Text("Önbellekler, loglar ve artık dosyalar ölçülüyor. Hiçbir şey silinmez.")
+                        .font(.system(size: 12))
+                        .foregroundColor(Cyber.dim)
+                    Spacer()
                 }
-                .padding(.vertical, 2)
-                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(model.categories) { cat in
+                            CategoryCard(cat: cat)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                    .padding(.horizontal, 2)
+                }
             }
 
             footer
@@ -210,9 +231,13 @@ struct CleanView: View {
             Button {
                 model.startCleaning()
             } label: {
-                Label("Temizle", systemImage: "bolt.fill")
-                    .frame(minWidth: 130)
+                HStack(spacing: 8) {
+                    Label("Temizle", systemImage: "bolt.fill")
+                    Text("⌘⏎").font(.system(size: 11)).opacity(0.7)
+                }
+                .frame(minWidth: 130)
             }
+            .help("Seçilenleri temizle (⌘⏎)")
             .buttonStyle(NeonButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(disabled)

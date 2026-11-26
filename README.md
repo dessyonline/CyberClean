@@ -1,6 +1,6 @@
-# CyberClean 4.1
+# CyberClean 4.2
 
-Kişisel macOS temizlik ve hızlandırma uygulaması. Sade, koyu grafit tema; tek ve yumuşak bir vurgu rengi.
+Kişisel macOS temizlik ve hızlandırma uygulaması. Sade tema (sistemle aynı / açık / koyu), tek ve yumuşak bir vurgu rengi.
 
 ## İndirme (GitHub'da derlenmiş hali)
 
@@ -25,14 +25,24 @@ bash derle.sh
 → `build/CyberClean.dmg`. Gereken: Xcode Komut Satırı Araçları (`xcode-select --install`).
 Hem Intel hem Apple Silicon için: `ARCHS="arm64 x86_64" bash derle.sh`
 
-## Sekmeler (⌘1 … ⌘4)
+## Sekmeler (⌘1 … ⌘5)
 
 1. **Temizlik**: kategoriler, dağılım çubuğu, › ile içerik ve hariç tutma. ⌘R tara, ⌘⏎ temizle.
+   Yeni alanlar: **Eski Xcode arşivleri** (90+ gün), **Mail ek önbelleği** (açtığın eklerin kopyaları; e-postalar kalır),
+   **Eski indirilenler** (90+ gün; silinmez, ayrı onayla Çöp Kutusu'na taşınır, hiçbir hazır ayar bunu kendiliğinden seçmez).
 2. **Hızlandır**: canlı sistem durumu (işlemci, bellek, takas, ısı, açık kalma süresi, disk), öneriler,
    kaynak tüketen uygulamalar (onayınla ⌘Q), açılışta çalışan öğeler (kapatılan silinmez,
    `~/.cyberclean/devre-disi-ajanlar`'a taşınır, geri açılabilir), "Belleği ve DNS'i yenile" (şifre ister, etkisi geçicidir).
-3. **Büyük dosyalar**: 500 MB üstü dosyalar; onayınla Çöp Kutusu'na taşınır (geri alınabilir).
-4. **Geçmiş**: grafik ve liste.
+3. **Kaldırıcı**: bir uygulamayı ayarları, önbellekleri, kapları ve açılış öğeleriyle birlikte Çöp Kutusu'na taşır.
+   Artıklar tek tek seçilebilir; açık uygulama kaldırılmaz; her şey geri alınabilir.
+4. **Büyük dosyalar**: 500 MB üstü dosyalar; onayınla Çöp Kutusu'na taşınır (geri alınabilir).
+5. **Geçmiş**: grafik ve liste.
+
+## Otomatik temizlik
+
+Ayarlar (⌘,) ya da menü çubuğu simgesinden **haftalık** veya **aylık** seçilir. Yalnızca hızlı temizlik kategorileri
+çalışır: şifre istemez, uygulama kapatmaz, açık uygulamaların dosyalarını atlar, Çöp Kutusu'na ve İndirilenler'e dokunmaz.
+Bitince bildirim gelir ve geçmişe "otomatik" diye yazılır. Uygulama ya da menü çubuğu simgesi açıkken çalışır.
 
 ## Temizlik kuralları
 

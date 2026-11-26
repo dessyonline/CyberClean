@@ -61,6 +61,10 @@ struct CleaningSheet: View {
         Binding(get: { model.askBusy }, set: { if !$0 { model.answerBusy(.cancel) } })
     }
 
+    private var downloadsBinding: Binding<Bool> {
+        Binding(get: { model.askDownloads }, set: { if !$0 { model.answerDownloads(false) } })
+    }
+
     private var phase: CorePhase {
         if model.isCleaning { return .working }
         return model.summary == nil ? .idle : .done
@@ -113,13 +117,19 @@ struct CleaningSheet: View {
         .padding(26)
         .frame(width: 780)
         .background(CyberBackground())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(model.colorScheme)
         .interactiveDismissDisabled(model.isCleaning)
         .alert("Çöp Kutusu kalıcı olarak boşaltılsın mı?", isPresented: trashBinding) {
             Button("Kalıcı Olarak Sil", role: .destructive) { model.answerTrash(true) }
             Button("Dokunma", role: .cancel) { model.answerTrash(false) }
         } message: {
             Text("\(model.trashLabel) · Bunlar senin attığın dosyalar; silinince geri alınamaz. Diğer her şeyden sonra, en son silinir.")
+        }
+        .alert("Eski indirilenler Çöp Kutusu'na taşınsın mı?", isPresented: downloadsBinding) {
+            Button("Çöp Kutusu'na Taşı") { model.answerDownloads(true) }
+            Button("Dokunma", role: .cancel) { model.answerDownloads(false) }
+        } message: {
+            Text("İndirilenler'de 90 günden önce gelmiş öğeler (\(model.downloadsLabel)). Kalıcı silinmez; Çöp Kutusu'ndan geri koyabilirsin. Çöp Kutusu'nu boşaltırsan bunlar boşaltmadan sonra taşınır.")
         }
         .alert("Açık uygulamalar var", isPresented: busyBinding) {
             Button("Kapat (⌘Q) ve Devam Et") { model.answerBusy(.quit) }

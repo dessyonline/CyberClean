@@ -1,29 +1,42 @@
 import SwiftUI
+import AppKit
 
 /// CyberClean görsel dili: koyu grafit zemin, tek ve yumuşak bir vurgu rengi, sade yazılar.
 /// (Eski adlar korunuyor; `cyan`, `magenta` ve `violet` artık aynı yumuşak mavi.)
 enum Cyber {
-    static let bg0 = Color(red: 0.086, green: 0.094, blue: 0.114)
-    static let bg1 = Color(red: 0.110, green: 0.122, blue: 0.145)
-    static let panel = Color(red: 0.137, green: 0.149, blue: 0.176).opacity(0.92)
+    /// Açık ve koyu görünüme göre kendiliğinden değişen renk
+    private static func dyn(_ light: (Double, Double, Double, Double), _ dark: (Double, Double, Double, Double)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = isDark ? dark : light
+            return NSColor(srgbRed: CGFloat(c.0), green: CGFloat(c.1), blue: CGFloat(c.2), alpha: CGFloat(c.3))
+        })
+    }
 
-    static let cyan = Color(red: 0.54, green: 0.71, blue: 0.81)      // tek vurgu rengi
+    static let bg0 = dyn((0.925, 0.933, 0.945, 1), (0.086, 0.094, 0.114, 1))
+    static let bg1 = dyn((0.965, 0.969, 0.976, 1), (0.110, 0.122, 0.145, 1))
+    static let panel = dyn((1, 1, 1, 0.92), (0.137, 0.149, 0.176, 0.92))
+
+    static let cyan = dyn((0.25, 0.50, 0.64, 1), (0.54, 0.71, 0.81, 1))     // tek vurgu rengi
     static let magenta = cyan
     static let violet = cyan
-    static let green = Color(red: 0.58, green: 0.76, blue: 0.64)     // başarı
-    static let amber = Color(red: 0.84, green: 0.73, blue: 0.54)     // uyarı
-    static let red = Color(red: 0.84, green: 0.58, blue: 0.58)       // tehlike
+    static let green = dyn((0.24, 0.56, 0.37, 1), (0.58, 0.76, 0.64, 1))    // başarı
+    static let amber = dyn((0.66, 0.48, 0.17, 1), (0.84, 0.73, 0.54, 1))    // uyarı
+    static let red = dyn((0.71, 0.32, 0.31, 1), (0.84, 0.58, 0.58, 1))      // tehlike
 
-    static let text = Color(red: 0.89, green: 0.91, blue: 0.93)
-    static let dim = Color(red: 0.56, green: 0.59, blue: 0.64)
-    static let line = Color.white.opacity(0.07)
+    static let text = dyn((0.12, 0.14, 0.16, 1), (0.89, 0.91, 0.93, 1))
+    static let dim = dyn((0.42, 0.45, 0.50, 1), (0.56, 0.59, 0.64, 1))
+    static let line = dyn((0, 0, 0, 0.08), (1, 1, 1, 0.07))
+    /// Vurgu renginin üstündeki yazı
+    static let onAccent = dyn((1, 1, 1, 1), (0.086, 0.094, 0.114, 1))
 
     static var accent: Color { cyan }
 
     /// Sade sistem yazısı; rakamlar hizalı dursun diye eşit genişlikte.
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         let soft: Font.Weight = (weight == .heavy || weight == .black || weight == .bold) ? .semibold : weight
-        return .system(size: size, weight: soft).monospacedDigit()
+        // küçük yazılar bir punto büyütülür (okunaklılık)
+        return .system(size: size < 12 ? size + 1 : size, weight: soft).monospacedDigit()
     }
 
     /// Doluluk / yük oranına göre renk
@@ -87,7 +100,7 @@ struct NeonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: compact ? 12 : 13, weight: .medium))
-            .foregroundColor(prominent ? Cyber.bg0 : color)
+            .foregroundColor(prominent ? Cyber.onAccent : color)
             .padding(.horizontal, compact ? 10 : 16)
             .padding(.vertical, compact ? 5 : 9)
             .background(
@@ -121,7 +134,7 @@ struct NeonCheckStyle: ToggleStyle {
                 if configuration.isOn {
                     Image(systemName: "checkmark")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(Cyber.bg0)
+                        .foregroundColor(Cyber.onAccent)
                 }
             }
             .frame(width: 22, height: 22)
@@ -141,7 +154,7 @@ struct NeonSwitchStyle: ToggleStyle {
                     .fill(configuration.isOn ? Cyber.cyan.opacity(0.85) : Cyber.dim.opacity(0.25))
                     .frame(width: 36, height: 20)
                 Circle()
-                    .fill(Cyber.text)
+                    .fill(Color.white)
                     .frame(width: 14, height: 14)
                     .padding(3)
             }

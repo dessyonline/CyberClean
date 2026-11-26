@@ -20,7 +20,7 @@
 #
 #   macOS'un yerleşik bash 3.2'si ile çalışır, ek kurulum istemez.
 
-VERSION="4.0"
+VERSION="4.2"
 DATA_DIR="${MT_DATA:-$HOME/.cyberclean}"
 # Eski "Mac Temizlik" verilerini (geçmiş, hariç tutulanlar) bir kez taşı
 if [ ! -d "$DATA_DIR" ] && [ -d "$HOME/.mac-temizlik" ] && [ "$(id -u)" -ne 0 ]; then
@@ -32,6 +32,8 @@ HISTORY="$DATA_DIR/gecmis.log"
 EXCL="${MT_EXCL:-$DATA_DIR/haric.txt}"
 
 AUTO_YES=0
+API_MODE=""
+DL_OK=0
 INTERACTIVE=0
 MEASURED=0
 REOPEN_APPS=""
@@ -86,19 +88,22 @@ fi
 LINE="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 # ── Kategoriler (temizlik bu sırayla yapılır) ────────────────────────
-CAT_IDS=(caches browsers apps pkg dev logs docker system snapshots maint trash)
+CAT_IDS=(caches browsers apps pkg dev xcarch mail logs docker system snapshots maint trash dl)
 CAT_NAMES=(
   "Kullanıcı önbellekleri"
   "Tarayıcı önbellekleri"
   "Uygulama önbellekleri"
   "Paket yöneticisi önbellekleri"
   "Xcode / iOS artıkları"
+  "Eski Xcode arşivleri"
+  "Mail ek önbelleği"
   "Log ve çökme raporları"
   "Docker artıkları"
   "Sistem önbellek ve logları 🔒"
   "Time Machine yerel kopyaları 🔒"
   "Bakım: DNS · RAM · QuickLook 🔒"
   "Çöp Kutusu ✋"
+  "Eski indirilenler ✋"
 )
 CAT_DESC=(
   "~/Library/Caches — açık uygulamalarınki ve iCloud/Bul gibi hassas klasörler hariç"
@@ -106,15 +111,18 @@ CAT_DESC=(
   "Slack, Discord, VS Code, Cursor, Notion, Figma, Claude… — sohbetler kalır"
   "Homebrew, npm, pip, uv, Yarn, pnpm, CocoaPods, Gradle, Go, Bun, Cargo"
   "DerivedData, eski DeviceSupport, simülatör önbelleği, .ipsw — Archives kalır"
+  "90 günden eski .xcarchive paketleri — yeni arşivlerin kalır"
+  "Mail'de açtığın eklerin kopyaları — e-postaların ve ekleri Mail'de kalır"
   "~/Library/Logs ve DiagnosticReports"
   "Asılı (dangling) imajlar + build cache — konteynerler ve volume'lar kalır"
   "/Library/Caches, sistem çökme raporları, arşivlenmiş /var/log dosyaları"
   "Mac'te tutulan yerel TM kopyaları — harici yedek diski etkilenmez"
   "DNS önbelleği yenilenir, RAM boşaltılır, QuickLook küçük resimleri sıfırlanır"
   "Senin attığın dosyalar — en son, ayrıca onay verirsen kalıcı silinir"
+  "İndirilenler'de 90 günden eski öğeler — onayınla Çöp Kutusu'na taşınır, geri alınabilir"
 )
-CAT_QUICK=(1 1 1 1 1 1 0 0 0 0 1)
-CAT_SUDO=(0 0 0 0 0 0 0 1 1 1 0)
+CAT_QUICK=(1 1 1 1 1 0 0 1 0 0 0 0 1 0)
+CAT_SUDO=(0 0 0 0 0 0 0 0 0 1 1 1 0 0)
 N_CAT=${#CAT_IDS[@]}
 
 # Uygulama adı | ~/Library/Caches altındaki klasör | Application Support altındaki profil kökü
@@ -232,6 +240,8 @@ is_safe_path() {
   local p="$1"
   [ -n "$p" ] || return 1
   case "$p" in *"/../"* | *"/..") return 1 ;; esac
+  # Mail'in açılan eklerden tuttuğu kopyalar (asıl ekler Mail'de kalır)
+  case "$p" in "$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/"?*) return 0 ;; esac
   # Kural 1: sohbet geçmişi, ayar, oturum, şifre içerebilecek her şey kilitli
   case "$p" in
     *"/Preferences"* | *"/IndexedDB"* | *"/Local Storage"* | *"/Session Storage"* | *"/Cookies"* | \
@@ -392,6 +402,25 @@ t_dev() {
 
 t_logs() { list_entries "$HOME/Library/Logs"; }
 
+MAIL_DL="$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads"
+
+t_xcarch() {  # 90 günden eski Xcode arşivleri
+  local a="$HOME/Library/Developer/Xcode/Archives"
+  [ -d "$a" ] || return 0
+  find "$a" -mindepth 2 -maxdepth 2 -name '*.xcarchive' -mtime +90 2>/dev/null
+}
+
+t_mail() {
+  ls "$MAIL_DL" >/dev/null 2>&1 || return 0
+  list_entries "$MAIL_DL"
+}
+
+t_dl() {  # İndirilenler'e 90 günden önce gelmiş öğeler (ctime ≈ indirilme anı)
+  local d="$HOME/Downloads"
+  ls "$d" >/dev/null 2>&1 || return 0
+  find "$d" -mindepth 1 -maxdepth 1 ! -name '.*' -ctime +90 2>/dev/null
+}
+
 t_system() {
   local e
   list_entries /Library/Caches | while IFS= read -r e; do
@@ -416,6 +445,9 @@ targets_raw() {
     logs) t_logs ;;
     system) t_system ;;
     trash) t_trash ;;
+    xcarch) t_xcarch ;;
+    mail) t_mail ;;
+    dl) t_dl ;;
   esac
 }
 
@@ -697,6 +729,37 @@ x_snapshots() {
   if [ "$n" -gt 0 ]; then note "$n yerel kopya silindi · kalan: ${left:-0}"; else note "silinecek yerel kopya yok"; fi
 }
 
+to_trash() {  # to_trash yol — Çöp Kutusu'na taşır, doğrular
+  local p="$1" base dest err
+  case "$p" in "$HOME/Downloads/"?*) ;; *) echo "lock" >> "$WORK/res"; return 1 ;; esac
+  [ -e "$p" ] || [ -L "$p" ] || return 0
+  mkdir -p "$HOME/.Trash" 2>/dev/null
+  base=${p##*/}
+  dest="$HOME/.Trash/$base"
+  [ -e "$dest" ] && dest="$HOME/.Trash/$base $(date +%H%M%S)-$RANDOM"
+  err=$(mv -- "$p" "$dest" 2>&1 >/dev/null)
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    case "$err" in
+      *"not permitted"* | *"Permission denied"*) echo "prot" >> "$WORK/res" ;;
+      *) echo "fail" >> "$WORK/res" ;;
+    esac
+  else
+    echo "ok" >> "$WORK/res"
+  fi
+  return 0
+}
+
+x_dl() {
+  if [ -n "$API_MODE" ]; then
+    if [ "$DL_OK" != 1 ]; then note "onay verilmedi, dokunulmadı"; return 0; fi
+  else
+    ask "90 günden eski indirilenler Çöp Kutusu'na taşınsın mı? (geri alınabilir) [e/H] " || {
+      note "onay verilmedi, dokunulmadı"; return 0; }
+  fi
+  targets dl | skip_busy | while IFS= read -r p; do to_trash "$p"; done
+  note "Çöp Kutusu'na taşındı, geri alınabilir"
+}
+
 x_maint() {
   if has dscacheutil; then
     sudo -n dscacheutil -flushcache 2>/dev/null
@@ -716,6 +779,7 @@ clean_cat() {  # clean_cat kimlik sudo(0/1)
     docker) x_docker; return ;;
     snapshots) x_snapshots; return ;;
     maint) x_maint; return ;;
+    dl) x_dl; return ;;
   esac
   targets "$id" | skip_busy | while IFS= read -r p; do rm_path "$p" "$s"; done
 }
@@ -1190,7 +1254,7 @@ api_targets() {  # seçili, yol tabanlı kategorilerin hedefleri → $WORK/tgt
   : > "$WORK/tgt"
   for ((i = 0; i < N_CAT; i++)); do
     [ "${SEL[$i]}" = 1 ] || continue
-    case "${CAT_IDS[$i]}" in caches | browsers | apps | pkg | dev | logs | system) targets "${CAT_IDS[$i]}" >> "$WORK/tgt" ;; esac
+    case "${CAT_IDS[$i]}" in caches | browsers | apps | pkg | dev | xcarch | mail | logs | system | dl) targets "${CAT_IDS[$i]}" >> "$WORK/tgt" ;; esac
   done
 }
 
@@ -1217,7 +1281,7 @@ api_temizle() {  # kategorileri sırayla temizler: START / DONE olayları
   local cop=0 a i id nbusy nok nprot after freed note
   local ids=()
   for a in "$@"; do
-    case "$a" in --cop-onay) cop=1 ;; *) ids+=("$a") ;; esac
+    case "$a" in --cop-onay) cop=1 ;; --dl-onay) DL_OK=1 ;; *) ids+=("$a") ;; esac
   done
   api_set_sel "${ids[@]}"
   find_ancestors
@@ -1271,6 +1335,7 @@ api_main() {
   local sub="$1"
   shift
   AUTO_YES=1
+  API_MODE=1
   WORK=$(mktemp -d "${TMPDIR:-/tmp}/mactemizlik.XXXXXX")
   case "$sub" in
     olc) api_olc ;;

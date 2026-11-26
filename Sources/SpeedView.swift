@@ -165,7 +165,7 @@ struct SpeedView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.03)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Cyber.line))
     }
 
     private func perform(_ action: RecAction, _ proxy: ScrollViewProxy) {

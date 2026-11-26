@@ -13,11 +13,14 @@ struct CleanCategory: Identifiable, Equatable {
     var selected: Bool
     var measured: Bool
 
-    var needsConfirm: Bool { id == "trash" }
+    var needsConfirm: Bool { id == "trash" || id == "dl" }
+
+    /// Kullanıcı verisi: hiçbir hazır ayar bunu kendiliğinden seçmez
+    var isUserData: Bool { id == "dl" }
 
     /// İçindekiler listelenip tek tek hariç tutulabilen kategoriler
     var canShowDetail: Bool {
-        ["caches", "browsers", "apps", "pkg", "dev", "logs", "system"].contains(id)
+        ["caches", "browsers", "apps", "pkg", "dev", "xcarch", "mail", "logs", "system", "dl"].contains(id)
     }
 
     var displaySize: String { kb >= 0 ? Fmt.size(kb) : label }
@@ -35,6 +38,9 @@ struct CleanCategory: Identifiable, Equatable {
         case "snapshots": return "clock.arrow.circlepath"
         case "maint": return "wrench.and.screwdriver.fill"
         case "trash": return "trash.fill"
+        case "xcarch": return "archivebox"
+        case "mail": return "paperclip"
+        case "dl": return "arrow.down.circle.fill"
         default: return "circle.fill"
         }
     }
@@ -126,6 +132,9 @@ enum Keys {
     static let showMenuBar = "showMenuBar"
     static let lowDiskGB = "lowDiskGB"
     static let lastLowDiskWarning = "lastLowDiskWarning"
+    static let autoCleanDays = "autoCleanDays"
+    static let lastAutoClean = "lastAutoClean"
+    static let appearance = "appearance"
 }
 
 @MainActor
@@ -165,6 +174,8 @@ final class CleanerModel: ObservableObject {
     // Onaylar (kural 1 ve 2)
     @Published var askTrash = false
     @Published var askBusy = false
+    @Published var askDownloads = false
+    private var downloadsContinuation: CheckedContinuation<Bool, Never>?
     @Published var busyApps: [BusyApp] = []
     private var trashContinuation: CheckedContinuation<Bool, Never>?
     private var busyContinuation: CheckedContinuation<BusyChoice, Never>?
@@ -193,6 +204,21 @@ final class CleanerModel: ObservableObject {
     @Published var lowDiskGB = 20 {
         didSet { UserDefaults.standard.set(lowDiskGB, forKey: Keys.lowDiskGB) }
     }
+    /// 0 kapalı, 7 haftalık, 30 aylık
+    @Published var autoCleanDays = 0 {
+        didSet {
+            UserDefaults.standard.set(autoCleanDays, forKey: Keys.autoCleanDays)
+            // yeni açıldıysa ilk otomatik temizlik bir periyot sonra
+            if oldValue == 0 && autoCleanDays > 0 {
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Keys.lastAutoClean)
+            }
+        }
+    }
+    /// 0 sistem, 1 açık, 2 koyu
+    @Published var appearance = 0 {
+        didSet { UserDefaults.standard.set(appearance, forKey: Keys.appearance) }
+    }
+    private var autoFreedKB: Int64 = 0
     @Published var launchAtLogin = false
     @Published var settingsMessage = ""
 
@@ -201,12 +227,15 @@ final class CleanerModel: ObservableObject {
         let defaults = UserDefaults.standard
         showMenuBarSetting = defaults.object(forKey: Keys.showMenuBar) as? Bool ?? true
         lowDiskGB = defaults.object(forKey: Keys.lowDiskGB) as? Int ?? 20
+        autoCleanDays = defaults.object(forKey: Keys.autoCleanDays) as? Int ?? 0
+        appearance = defaults.object(forKey: Keys.appearance) as? Int ?? 0
         loadExcluded()
         refreshLoginStatus()
         Task {
             await refresh()
             await loadHistory()
             checkLowDisk()
+            await checkAutoClean()
         }
         startMonitor()
     }
@@ -249,6 +278,22 @@ final class CleanerModel: ObservableObject {
         categories.first { $0.id == "trash" }?.displaySize ?? ""
     }
 
+    var colorScheme: ColorScheme? {
+        appearance == 1 ? .light : (appearance == 2 ? .dark : nil)
+    }
+
+    var downloadsLabel: String {
+        categories.first { $0.id == "dl" }?.displaySize ?? ""
+    }
+
+    var autoCleanText: String {
+        switch autoCleanDays {
+        case 7: return "haftalık"
+        case 30: return "aylık"
+        default: return "kapalı"
+        }
+    }
+
     var busyNames: String { busyApps.map(\.name).joined(separator: ", ") }
 
     /// Temizlenebilir alanın kategorilere dağılımı (büyükten küçüğe)
@@ -264,7 +309,7 @@ final class CleanerModel: ObservableObject {
         case .quick:
             for i in categories.indices { categories[i].selected = categories[i].quick }
         case .deep:
-            for i in categories.indices { categories[i].selected = true }
+            for i in categories.indices { categories[i].selected = !categories[i].isUserData }
         case .custom:
             break
         }
@@ -303,7 +348,7 @@ final class CleanerModel: ObservableObject {
                 cat.selected = categories[i].selected
                 categories[i] = cat
             } else {
-                cat.selected = preset == .deep ? true : cat.quick
+                cat.selected = preset == .deep ? !cat.isUserData : cat.quick
                 categories.append(cat)
             }
         default:
@@ -329,6 +374,7 @@ final class CleanerModel: ObservableObject {
                 if !self.isCleaning {
                     await self.updateDisk()
                     self.checkLowDisk()
+                    await self.checkAutoClean()
                 }
             }
         }
@@ -403,8 +449,19 @@ final class CleanerModel: ObservableObject {
             }
         }
 
+        // Kural 1: İndirilenler de kullanıcı verisi — ayrı onayla, Çöp Kutusu'na (geri alınabilir)
+        var downloadsApproved = false
+        if let dl = selected.first(where: { $0.id == "dl" }) {
+            if dl.kb == 0 {
+                markSkipped("dl", "eski indirilen yok")
+            } else {
+                downloadsApproved = await confirmDownloads()
+                if !downloadsApproved { markSkipped("dl", "onay verilmedi, dokunulmadı") }
+            }
+        }
+
         // Kural 2: açık uygulamaların dosyalarına dokunma — önce ⌘Q, olmazsa atla
-        let userIDs = selected.filter { !$0.needsAdmin && $0.id != "trash" }.map(\.id)
+        let userIDs = selected.filter { !$0.needsAdmin && $0.id != "trash" && $0.id != "dl" }.map(\.id)
         let adminIDs = selected.filter { $0.needsAdmin }.map(\.id)
         var reopen: [URL] = []
         if !userIDs.isEmpty {
@@ -464,6 +521,14 @@ final class CleanerModel: ObservableObject {
         if trashApproved {
             statusText = "Çöp Kutusu boşaltılıyor…"
             await Engine.run(["temizle", "trash", "--cop-onay"]) { f in
+                self.handleEvent(f)
+            }
+        }
+
+        // İndirilenler Çöp Kutusu boşaltıldıktan SONRA taşınır; böylece geri alınabilir kalır
+        if downloadsApproved {
+            statusText = "Eski indirilenler Çöp Kutusu'na taşınıyor…"
+            await Engine.run(["temizle", "dl", "--dl-onay"]) { f in
                 self.handleEvent(f)
             }
         }
@@ -568,6 +633,71 @@ final class CleanerModel: ObservableObject {
         askBusy = false
         busyContinuation?.resume(returning: choice)
         busyContinuation = nil
+    }
+
+    private func confirmDownloads() async -> Bool {
+        await withCheckedContinuation { continuation in
+            downloadsContinuation = continuation
+            askDownloads = true
+        }
+    }
+
+    func answerDownloads(_ approved: Bool) {
+        askDownloads = false
+        downloadsContinuation?.resume(returning: approved)
+        downloadsContinuation = nil
+    }
+
+    // MARK: Otomatik temizlik
+    // Sessiz çalışır: yalnızca hızlı, şifresiz, onaysız kategoriler; açık uygulamaların dosyaları atlanır,
+    // hiçbir uygulama kapatılmaz. Çöp Kutusu ve İndirilenler'e asla dokunmaz.
+
+    func checkAutoClean() async {
+        guard autoCleanDays > 0, !isCleaning, !isMeasuring, !categories.isEmpty else { return }
+        let last = UserDefaults.standard.double(forKey: Keys.lastAutoClean)
+        let now = Date().timeIntervalSince1970
+        if last == 0 {
+            // ilk açılışta hemen değil, bir periyot sonra başlasın
+            UserDefaults.standard.set(now, forKey: Keys.lastAutoClean)
+            return
+        }
+        guard now - last >= Double(autoCleanDays) * 86_400 else { return }
+        await runAutoClean()
+    }
+
+    var nextAutoCleanText: String {
+        guard autoCleanDays > 0 else { return "kapalı" }
+        let last = UserDefaults.standard.double(forKey: Keys.lastAutoClean)
+        guard last > 0 else { return "bir periyot sonra" }
+        let next = Date(timeIntervalSince1970: last + Double(autoCleanDays) * 86_400)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.dateFormat = "d MMMM"
+        return f.string(from: next)
+    }
+
+    func runAutoClean() async {
+        guard !isCleaning else { return }
+        let ids = categories.filter { $0.quick && !$0.needsAdmin && !$0.needsConfirm && !$0.isUserData }.map(\.id)
+        guard !ids.isEmpty else { return }
+        isCleaning = true
+        statusText = "Otomatik temizlik…"
+        autoFreedKB = 0
+        let before = await updateDisk()
+        await Engine.run(["temizle"] + ids) { f in
+            if f.first == "DONE", f.count >= 3 {
+                self.autoFreedKB += Int64(f[2]) ?? 0
+            }
+        }
+        let after = await updateDisk()
+        let total = max(autoFreedKB, after - before)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Keys.lastAutoClean)
+        isCleaning = false
+        statusText = ""
+        await Engine.run(["kaydet", "otomatik", String(total)]) { _ in }
+        Notifier.send(title: "Otomatik temizlik bitti", body: "\(Fmt.size(total)) yer açıldı. Açık uygulamaların dosyalarına dokunulmadı.")
+        await loadHistory()
+        await refresh()
     }
 
     // MARK: Uygulama kapatma / yeniden açma (⌘Q ile aynı: kibar kapanış)
