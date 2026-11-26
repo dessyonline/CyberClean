@@ -53,18 +53,6 @@ struct DoneBadge: View {
 struct CleaningSheet: View {
     @EnvironmentObject var model: CleanerModel
 
-    private var trashBinding: Binding<Bool> {
-        Binding(get: { model.askTrash }, set: { if !$0 { model.answerTrash(false) } })
-    }
-
-    private var busyBinding: Binding<Bool> {
-        Binding(get: { model.askBusy }, set: { if !$0 { model.answerBusy(.cancel) } })
-    }
-
-    private var downloadsBinding: Binding<Bool> {
-        Binding(get: { model.askDownloads }, set: { if !$0 { model.answerDownloads(false) } })
-    }
-
     private var phase: CorePhase {
         if model.isCleaning { return .working }
         return model.summary == nil ? .idle : .done
@@ -119,19 +107,23 @@ struct CleaningSheet: View {
         .background(CyberBackground())
         .preferredColorScheme(model.colorScheme)
         .interactiveDismissDisabled(model.isCleaning)
-        .alert("Çöp Kutusu kalıcı olarak boşaltılsın mı?", isPresented: trashBinding) {
+        // SwiftUI uyarıyı kapatırken bağlamaya false'u düğme eyleminden ÖNCE yazar. Eskiden o anda
+        // "hayır/vazgeç" deniyordu; "Kapat (⌘Q) ve Devam Et" ve "Kalıcı Olarak Sil" bu yüzden boşa gidiyordu.
+        // Artık cevabı yalnızca düğme verir (Esc = iptal düğmesi). Pencere soru açıkken kapanırsa onDisappear kapatır.
+        .onDisappear { model.answerPendingAsNo() }
+        .alert("Çöp Kutusu kalıcı olarak boşaltılsın mı?", isPresented: $model.askTrash) {
             Button("Kalıcı Olarak Sil", role: .destructive) { model.answerTrash(true) }
             Button("Dokunma", role: .cancel) { model.answerTrash(false) }
         } message: {
             Text("\(model.trashLabel) · Bunlar senin attığın dosyalar; silinince geri alınamaz. Diğer her şeyden sonra, en son silinir.")
         }
-        .alert("Eski indirilenler Çöp Kutusu'na taşınsın mı?", isPresented: downloadsBinding) {
+        .alert("Eski indirilenler Çöp Kutusu'na taşınsın mı?", isPresented: $model.askDownloads) {
             Button("Çöp Kutusu'na Taşı") { model.answerDownloads(true) }
             Button("Dokunma", role: .cancel) { model.answerDownloads(false) }
         } message: {
             Text("İndirilenler'de 90 günden önce gelmiş öğeler (\(model.downloadsLabel)). Kalıcı silinmez; Çöp Kutusu'ndan geri koyabilirsin. Çöp Kutusu'nu boşaltırsan bunlar boşaltmadan sonra taşınır.")
         }
-        .alert("Açık uygulamalar var", isPresented: busyBinding) {
+        .alert("Açık uygulamalar var", isPresented: $model.askBusy) {
             Button("Kapat (⌘Q) ve Devam Et") { model.answerBusy(.quit) }
             Button("Bunları Atla") { model.answerBusy(.skip) }
             Button("Vazgeç", role: .cancel) { model.answerBusy(.cancel) }

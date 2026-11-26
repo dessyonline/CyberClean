@@ -17,8 +17,9 @@ struct AppUsage: Identifiable, Equatable {
     let appPath: String?
     var cpu: Double
     var rssKB: Int64
-    let isSystem: Bool
+    var isSystem: Bool
     var quittable: Bool
+    var appPID: Int32?             // uygulamanın ana süreci (Dock'taki); kapatma bununla yapılır
 }
 
 struct LaunchAgent: Identifiable, Equatable {
@@ -66,6 +67,8 @@ final class SpeedModel: ObservableObject {
     @Published var isOptimizing = false
     @Published var optimizeMessage = ""
     @Published var agentMessage = ""
+    @Published var appMessage = ""
+    @Published var quitting: Set<String> = []
 
     // Onaylar
     @Published var pendingQuit: AppUsage?
@@ -161,10 +164,12 @@ final class SpeedModel: ObservableObject {
     /// `ps` çıktısını uygulama paketlerine göre toplar (Chrome'un yardımcı süreçleri Chrome'a eklenir).
     static func groupProcesses(_ text: String, ramTotalKB: Int64) -> [AppUsage] {
         let me = ProcessInfo.processInfo.processIdentifier
-        var regular = Set<String>()
+        // Normal uygulamalar süreç numarasıyla eşlenir; yol karşılaştırması, uygulama farklı bir yoldan
+        // (sembolik bağ, Cryptex, App Translocation) çalışınca tutmuyor ve Kapat düğmesi çıkmıyordu.
+        var regularPIDs = Set<Int32>()
         for app in NSWorkspace.shared.runningApplications
         where app.activationPolicy == .regular && app.processIdentifier != me && app.bundleIdentifier != "com.apple.finder" {
-            if let path = app.bundleURL?.path { regular.insert(path) }
+            regularPIDs.insert(app.processIdentifier)
         }
         let ownPath = Bundle.main.bundlePath
 
@@ -193,21 +198,24 @@ final class SpeedModel: ObservableObject {
                 appPath = path
                 key = path
                 name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-                system = path.hasPrefix("/System/") && !regular.contains(path)
+                system = path.hasPrefix("/System/")
             } else {
                 let exe = String(command.prefix(while: { $0 != " " }))
                 name = (exe as NSString).lastPathComponent
                 key = "proc:" + name
                 system = !exe.hasPrefix("/Users/") && !exe.hasPrefix("/opt/") && !exe.hasPrefix("/usr/local/")
             }
-            if var g = groups[key] {
-                g.cpu += cpu
-                g.rssKB += rss
-                groups[key] = g
-            } else {
-                groups[key] = AppUsage(id: key, name: name, appPath: appPath, cpu: cpu, rssKB: rss,
-                                       isSystem: system, quittable: appPath.map { regular.contains($0) } ?? false)
+            let isMainApp = appPath != nil && regularPIDs.contains(pid)
+            var g = groups[key] ?? AppUsage(id: key, name: name, appPath: appPath, cpu: 0, rssKB: 0,
+                                            isSystem: system, quittable: false, appPID: nil)
+            g.cpu += cpu
+            g.rssKB += rss
+            if isMainApp {
+                g.appPID = pid
+                g.quittable = true
+                g.isSystem = false
             }
+            groups[key] = g
         }
         let total = Double(max(1, ramTotalKB))
         return groups.values
@@ -279,14 +287,39 @@ final class SpeedModel: ObservableObject {
     // MARK: Uygulama kapatma (⌘Q ile aynı)
 
     func quit(_ app: AppUsage) {
-        guard let path = app.appPath else { return }
-        for running in NSWorkspace.shared.runningApplications where running.bundleURL?.path == path {
-            _ = running.terminate()
+        let targets = Self.runningApps(for: app)
+        guard !targets.isEmpty else {
+            apps.removeAll { $0.id == app.id }
+            appMessage = "\(app.name) zaten kapalı."
+            return
         }
+        appMessage = ""
+        quitting.insert(app.id)
+        for running in targets { _ = running.terminate() }
         Task {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            // Kibar kapanış: kaydedilmemiş iş varsa uygulama sorar. 10 sn'ye kadar bekle.
+            for _ in 0..<20 {
+                if targets.allSatisfy({ $0.isTerminated }) { break }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            quitting.remove(app.id)
+            if targets.allSatisfy({ $0.isTerminated }) {
+                apps.removeAll { $0.id == app.id }
+                appMessage = "\(app.name) kapatıldı."
+            } else {
+                appMessage = "\(app.name) henüz kapanmadı; kaydedilmemiş bir iş için sana soruyor olabilir."
+            }
             await refresh()
         }
+    }
+
+    private static func runningApps(for app: AppUsage) -> [NSRunningApplication] {
+        if let pid = app.appPID, let running = NSRunningApplication(processIdentifier: pid),
+           !running.isTerminated, running.activationPolicy == .regular {
+            return [running]
+        }
+        guard let path = app.appPath else { return [] }
+        return NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.path == path && !$0.isTerminated }
     }
 
     // MARK: Arka plan öğeleri (~/Library/LaunchAgents) — geri alınabilir

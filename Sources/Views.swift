@@ -373,13 +373,15 @@ struct BigFilesView: View {
         }
         .padding(.horizontal, 22)
         .padding(.bottom, 16)
-        .alert("Çöp Kutusu'na taşınsın mı?", isPresented: recycleBinding) {
+        // Dosya `presenting:` ile uyarıya verilir: SwiftUI kapanışta pendingRecycle'ı düğme eyleminden
+        // önce sıfırladığı için eskiden "Çöp Kutusu'na Taşı" hiçbir şey yapmıyordu.
+        .alert("Çöp Kutusu'na taşınsın mı?", isPresented: recycleBinding, presenting: model.pendingRecycle) { file in
             Button("Çöp Kutusu'na Taşı", role: .destructive) {
-                Task { await model.recycleConfirmed() }
+                Task { await model.recycle(file) }
             }
-            Button("Vazgeç", role: .cancel) { model.pendingRecycle = nil }
-        } message: {
-            Text("\(model.pendingRecycle?.displayPath ?? "") · \(Fmt.size(model.pendingRecycle?.kb ?? 0)). Kalıcı silinmez; Çöp Kutusu'ndan geri koyabilirsin.")
+            Button("Vazgeç", role: .cancel) {}
+        } message: { file in
+            Text("\(file.displayPath) · \(Fmt.size(file.kb)). Kalıcı silinmez; Çöp Kutusu'ndan geri koyabilirsin.")
         }
     }
 

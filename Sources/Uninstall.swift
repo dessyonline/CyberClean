@@ -48,7 +48,16 @@ final class UninstallModel: ObservableObject {
     }
 
     func isRunning(_ app: InstalledApp) -> Bool {
-        NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == app.url.path }
+        !runningInstances(of: app).isEmpty
+    }
+
+    /// Yol tutmasa da (farklı yoldan açılmış kopya) paket kimliği aynıysa açık sayılır.
+    private func runningInstances(of app: InstalledApp) -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter { running in
+            guard !running.isTerminated else { return false }
+            if !app.bundleID.isEmpty && running.bundleIdentifier == app.bundleID { return true }
+            return running.bundleURL?.path == app.url.path
+        }
     }
 
     // MARK: Uygulama listesi
@@ -149,12 +158,19 @@ final class UninstallModel: ObservableObject {
     }
 
     func quit(_ app: InstalledApp) {
-        for running in NSWorkspace.shared.runningApplications where running.bundleURL?.path == app.url.path {
-            _ = running.terminate()
-        }
+        let targets = runningInstances(of: app)
+        message = ""
+        for running in targets { _ = running.terminate() }
         Task {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            // Eskiden 1,5 sn sonra bir kez bakılıyordu; geç kapanan uygulama "açık" görünmeye devam ediyordu.
+            for _ in 0..<20 {
+                if targets.allSatisfy({ $0.isTerminated }) { break }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
             objectWillChange.send()
+            if !targets.allSatisfy({ $0.isTerminated }) {
+                message = "\(app.name) henüz kapanmadı; kaydedilmemiş bir iş için sana soruyor olabilir."
+            }
         }
     }
 

@@ -34,25 +34,21 @@ struct SpeedView: View {
         }
         .onAppear { speed.start() }
         .onDisappear { speed.stop() }
-        .alert("Uygulama kapatılsın mı?", isPresented: quitBinding) {
-            Button("Kapat (⌘Q)") {
-                if let app = speed.pendingQuit { speed.quit(app) }
-                speed.pendingQuit = nil
-            }
-            Button("Vazgeç", role: .cancel) { speed.pendingQuit = nil }
-        } message: {
-            Text("\(speed.pendingQuit?.name ?? "") normal yoldan kapatılır; kaydedilmemiş işin varsa uygulama sana sorar.")
+        // Uygulama / öğe `presenting:` ile uyarıya verilir. SwiftUI kapanışta pendingQuit'i düğme eyleminden
+        // önce sıfırladığından eskiden "Kapat (⌘Q)" ve "Devre Dışı Bırak" hiçbir şey yapmıyordu.
+        .alert("Uygulama kapatılsın mı?", isPresented: quitBinding, presenting: speed.pendingQuit) { app in
+            Button("Kapat (⌘Q)") { speed.quit(app) }
+            Button("Vazgeç", role: .cancel) {}
+        } message: { app in
+            Text("\(app.name) normal yoldan kapatılır; kaydedilmemiş işin varsa uygulama sana sorar.")
         }
-        .alert("Arka plan öğesi kapatılsın mı?", isPresented: agentBinding) {
+        .alert("Arka plan öğesi kapatılsın mı?", isPresented: agentBinding, presenting: speed.pendingAgent) { agent in
             Button("Devre Dışı Bırak") {
-                if let agent = speed.pendingAgent {
-                    Task { await speed.setAgent(agent, enabled: false) }
-                }
-                speed.pendingAgent = nil
+                Task { await speed.setAgent(agent, enabled: false) }
             }
-            Button("Vazgeç", role: .cancel) { speed.pendingAgent = nil }
-        } message: {
-            Text("\(speed.pendingAgent?.displayName ?? "") artık açılışta çalışmaz. Silinmez; istediğin an buradan geri açabilirsin.")
+            Button("Vazgeç", role: .cancel) {}
+        } message: { agent in
+            Text("\(agent.displayName) artık açılışta çalışmaz. Silinmez; istediğin an buradan geri açabilirsin.")
         }
         .alert("Mac yeniden başlatılsın mı?", isPresented: restartBinding) {
             Button("Yeniden Başlat…") { speed.restartMac() }
@@ -193,6 +189,9 @@ struct SpeedView: View {
             Text("İşlemci ve belleği en çok kullananlar. Kapatmak ⌘Q ile aynıdır.")
                 .font(.system(size: 11))
                 .foregroundColor(Cyber.dim)
+            if !speed.appMessage.isEmpty {
+                Text(speed.appMessage).font(Cyber.mono(10)).foregroundColor(Cyber.amber)
+            }
             if speed.apps.isEmpty {
                 Text("Ölçülüyor…").font(Cyber.mono(11)).foregroundColor(Cyber.dim)
             }
@@ -240,7 +239,9 @@ struct SpeedView: View {
                 }
             }
             Spacer(minLength: 4)
-            if app.quittable {
+            if speed.quitting.contains(app.id) {
+                Text("Kapanıyor…").font(Cyber.mono(10, .semibold)).foregroundColor(Cyber.dim)
+            } else if app.quittable {
                 Button("Kapat") { speed.pendingQuit = app }
                     .buttonStyle(NeonButtonStyle(prominent: false, color: Cyber.red, compact: true))
             }

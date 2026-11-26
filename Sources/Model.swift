@@ -648,6 +648,14 @@ final class CleanerModel: ObservableObject {
         downloadsContinuation = nil
     }
 
+    /// Temizlik penceresi bir soru açıkken kapanırsa bekleyen soruları "hayır / vazgeç" ile kapatır
+    /// (yoksa temizlik takılı kalırdı). Cevaplanmış sorular için etkisizdir.
+    func answerPendingAsNo() {
+        answerTrash(false)
+        answerDownloads(false)
+        answerBusy(.cancel)
+    }
+
     // MARK: Otomatik temizlik
     // Sessiz çalışır: yalnızca hızlı, şifresiz, onaysız kategoriler; açık uygulamaların dosyaları atlanır,
     // hiçbir uygulama kapatılmaz. Çöp Kutusu ve İndirilenler'e asla dokunmaz.
@@ -785,8 +793,7 @@ final class CleanerModel: ObservableObject {
     }
 
     /// Kural 1: kullanıcı verisi — yalnızca onayla ve geri alınabilir şekilde (Çöp Kutusu'na)
-    func recycleConfirmed() async {
-        guard let file = pendingRecycle else { return }
+    func recycle(_ file: BigFile) async {
         pendingRecycle = nil
         let url = URL(fileURLWithPath: file.path)
         let ok: Bool = await withCheckedContinuation { continuation in
